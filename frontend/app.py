@@ -1,3 +1,4 @@
+import io
 import pandas as pd
 import requests
 import streamlit as st
@@ -43,41 +44,53 @@ if auth_mode == "Login / Register":
               json={"email": reg_email, "password": reg_password},
           )
           if response.status_code == 201:
-            st.success(
-                "Registration successful! You can now log in or proceed to"
-                " audit."
-            )
+            st.success("Registration successful! You can now log in.")
           else:
-            # Safe error handling for non-JSON responses
             try:
               err_detail = response.json().get("detail", "Registration failed.")
             except Exception:
               err_detail = response.text
             st.error(f"Server Error ({response.status_code}): {err_detail}")
         except Exception as e:
-          st.error(
-              f"Could not connect to backend server. Make sure FastAPI is running"
-              f" ({e})."
-          )
+          st.error(f"Could not connect to backend server ({e}).")
       else:
         st.warning("Please fill in both fields.")
 
   with tab2:
     st.write("Log in to your account.")
-    log_email = st.text_input("Email Address", key="log_email")
-    log_password = st.text_input("Password", type="password", key="log_password")
+    log_email = st.text_input("Email Address", key="log_email_in")
+    log_password = st.text_input(
+        "Password", type="password", key="log_password_in"
+    )
+
     if st.button("Login"):
-      if log_email:
-        st.success(f"Welcome back, {log_email}!")
+      if log_email and log_password:
+        try:
+          response = requests.post(
+              f"{API_URL}/login",
+              json={"email": log_email, "password": log_password},
+          )
+          if response.status_code == 200:
+            st.success(f"Welcome back, {log_email}! 🎉")
+            st.session_state["logged_in"] = True
+            st.session_state["user_email"] = log_email
+          else:
+            try:
+              err_detail = response.json().get("detail", "Login failed.")
+            except Exception:
+              err_detail = response.text
+            st.error(f"Login Failed ({response.status_code}): {err_detail}")
+        except Exception as e:
+          st.error(f"Could not connect to backend server ({e}).")
       else:
-        st.warning("Please enter your email.")
+        st.warning("Please enter both email and password.")
 
 # --- SECTION 2: AUDIT DASHBOARD ---
 elif auth_mode == "Audit Dashboard":
   st.subheader("📊 Live Catalog Audit & Discrepancy Engine")
   st.write(
       "Upload your store catalog CSV and the supplier catalog CSV below to"
-      " run an automated audit."
+      " run an automated discrepancy audit."
   )
 
   col1, col2 = st.columns(2)
@@ -97,7 +110,8 @@ elif auth_mode == "Audit Dashboard":
   if st.button("Run AI Audit", type="primary"):
     if store_file and supplier_file:
       with st.spinner(
-          "Analyzing catalogs and running discrepancy detection algorithm..."
+          "Analyzing catalogs, normalizing keys, and running discrepancy"
+          " algorithm..."
       ):
         try:
           files = {
@@ -120,25 +134,50 @@ elif auth_mode == "Audit Dashboard":
             st.success("Audit Completed Successfully! 🎉")
 
             # Display metrics cards
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric(
-                "Total Products Audited",
-                result["total_products_audited"],
-            )
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("Products Evaluated", result["total_unique_evaluated"])
             m2.metric(
                 "Missing in Supplier",
                 result["missing_in_supplier"],
                 delta_color="inverse",
             )
             m3.metric(
+                "Missing in Store",
+                result["missing_in_store"],
+                delta_color="inverse",
+            )
+            m4.metric(
                 "Price Mismatches",
                 result["price_mismatches_detected"],
                 delta_color="inverse",
             )
-            m4.metric(
-                "Catalog Accuracy Match",
-                f"{result['catalog_accuracy_match_percentage']}%",
+            m5.metric(
+                "Catalog Match Rate",
+                f"{result['catalog_consistency_rate']}%",
             )
+
+            # Detailed Discrepancies Table
+            st.markdown("---")
+            st.subheader("🔍 Detailed Discrepancy Report")
+            discrepancies = result.get("discrepancies", [])
+
+            if discrepancies:
+              disc_df = pd.DataFrame(discrepancies)
+              st.dataframe(disc_df, use_container_width=True)
+
+              # Download CSV Report Feature
+              csv_data = disc_df.to_csv(index=False).encode("utf-8")
+              st.download_button(
+                  label="📥 Download Discrepancy Report (CSV)",
+                  data=csv_data,
+                  file_name="catalog_discrepancy_report.csv",
+                  mime="text/csv",
+              )
+            else:
+              st.success(
+                  "No discrepancies detected! Both catalogs match perfectly."
+              )
+
           else:
             try:
               err_detail = response.json().get("detail", "Audit failed.")
