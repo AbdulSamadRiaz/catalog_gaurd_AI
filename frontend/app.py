@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import pandas as pd
 import requests
@@ -10,7 +11,17 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-API_URL = "http://127.0.0.1:8000"
+
+def get_api_url() -> str:
+    try:
+        if "API_URL" in st.secrets and st.secrets["API_URL"]:
+            return str(st.secrets["API_URL"]).rstrip("/")
+    except Exception:
+        pass
+    return os.getenv("API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+API_URL = get_api_url()
 HERE = Path(__file__).resolve().parent
 PROJECT_ROOT = HERE.parent if HERE.name == "frontend" else HERE
 DATA_DIR = PROJECT_ROOT / "data"
@@ -180,6 +191,7 @@ def execute_audit(
                 "store_file": (store_name, store_bytes, "text/csv"),
                 "supplier_file": (supp_name, supp_bytes, "text/csv"),
             },
+            timeout=120,
         )
     if response.status_code == 200:
         st.session_state["last_audit_result"] = response.json()
@@ -207,6 +219,7 @@ if auth_mode == "Login / Register":
                     response = requests.post(
                         f"{API_URL}/register",
                         json={"email": reg_email, "password": reg_password},
+                        timeout=30,
                     )
                     if response.status_code == 201:
                         st.success("Registration successful! Switch to Sign In.")
@@ -230,6 +243,7 @@ if auth_mode == "Login / Register":
                     response = requests.post(
                         f"{API_URL}/login",
                         json={"email": log_email, "password": log_password},
+                        timeout=30,
                     )
                     if response.status_code == 200:
                         st.session_state["logged_in"] = True
@@ -396,7 +410,6 @@ elif auth_mode == "Audit Dashboard":
                 "No discrepancies detected! Both catalogs match perfectly."
             )
 
-        # Last Section: Model Accuracy & Performance Graphs
         model_summary = result.get("model_summary", [])
         if model_summary:
             st.markdown("---")
